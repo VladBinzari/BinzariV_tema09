@@ -1,0 +1,223 @@
+# Răspunsuri - Texturare în OpenGL
+
+## 1. Utilizați pentru texturare imagini cu transparență și fără. Ce observați?
+
+În codul analizat, există două imagini utilizate pentru texturare:
+- **brickTexture.jpg** - format JPG, fără transparență
+- **OpenGLTexture.png** - format PNG, cu transparență (conform comentariului din cod: "Logo (alpha!)")
+
+### Observații importante:
+
+**Imagini fără transparență (JPG):**
+- Toate zonele imaginii sunt opace
+- Pixelii acoperă complet zona pe care sunt aplicați
+- Nu se pot vedea obiectele sau fundalul din spatele texturii
+- Culoarea de fundal a imaginii se aplică în întregime
+
+**Imagini cu transparență (PNG cu canal Alpha):**
+- Zonele transparente permit vizualizarea obiectelor sau fundalului din spatele texturii
+- Canalul Alpha determină gradul de opacitate al fiecărui pixel
+- Pentru a funcționa corect, este necesară activarea blend-ului în OpenGL:
+  ```csharp
+  GL.Enable(EnableCap.Blend);
+  GL.BlendFunc(BlendingFactorSrc.SrcAlpha, BlendingFactorDest.OneMinusSrcAlpha);
+  ```
+- În codul curent, texturarea este configurată pentru format ARGB (Format32bppArgb), care suportă canalul Alpha, dar pentru ca transparența să fie vizibilă, blend-ul trebuie să fie activat.
+
+**Diferențe practice:**
+- Texturile JPG sunt ideale pentru suprafațe solide (perete de cărămidă, podea, etc.)
+- Texturile PNG cu transparență sunt folosite pentru obiecte precum ferestre, frunze, fire, logo-uri, etc.
+- Transparența permite crearea de efecte vizuale mai realiste și naturale
+
+---
+
+## 2. Ce formate de imagine pot fi aplicate în procesul de texturare în OpenGL?
+
+OpenGL suportă o varietate largă de formate de imagine pentru texturare. În codul analizat, se folosește clasa `Bitmap` din .NET Framework, care poate încărca multe formate.
+
+### Formate suportate în OpenGL (prin OpenTK/C# Bitmap):
+
+**Formate raster comune:**
+- **JPEG/JPG** - compresie cu pierderi, fără transparență, ideal pentru fotografii
+- **PNG** - compresie fără pierderi, suportă transparență (8-bit și 24-bit alpha)
+- **BMP** - fără compresie, suportă transparență parțial (32-bit ARGB)
+- **TIFF** - format flexibil, suportă multiple canale de culoare
+- **TGA (Targa)** - format clasic pentru texturi, suportă transparență
+- **GIF** - suportă transparență simplă (1-bit alpha)
+
+**Format intern OpenGL:**
+După încărcare, OpenGL convertește imaginea într-un format intern. În codul analizat:
+```csharp
+GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba,
+              bmp.Width, bmp.Height, 0, OpenTK.Graphics.OpenGL.PixelFormat.Bgra,
+              PixelType.UnsignedByte, data.Scan0);
+```
+
+**Formate interne OpenGL comune:**
+- `Rgba` - Red, Green, Blue, Alpha (32-bit)
+- `Rgb` - Red, Green, Blue (24-bit)
+- `Luminance` - Scala de gri
+- `LuminanceAlpha` - Scala de gri cu alpha
+- `Rgb8`, `Rgba8`, etc. - variante cu precizie specifică
+
+**Observații importante:**
+- Dimensiunile texturilor trebuie să fie puteri ale lui 2 (2^n: 64, 128, 256, 512, 1024, etc.) pentru performanță optimă, deși versiunile moderne de OpenGL acceptă dimensiuni arbitrare
+- Formatul intern RGBA utilizat în cod permite manipularea culorilor și transparenței
+- Comentariul din cod indică că OpenGLTexture.png are canal alpha activ
+
+---
+
+## 3. Specificați ce se întâmplă atunci când se modifică culoarea (prin manipularea canalelor RGB) obiectului texturat.
+
+Modificarea culorii obiectului texturat se realizează prin funcția `GL.Color3()` înainte de desenarea vertexurilor. Aceasta afectează modul în care textura este aplicată.
+
+### Mecanismul de funcționare:
+
+În codul analizat, la liniile 783-793:
+```csharp
+switch (colorTex) {
+    case 0:
+        GL.Color3(Color.White);      //Culoarea albă permite maparea texturii fără alterarea culorii originale.
+        break;
+    case 1:
+        GL.Color3(Color.FromArgb(0, 255, 0, 0));  // Roșu
+        break;
+    case 2:
+        GL.Color3(Color.FromArgb(0, 0, 0, 255));  // Albastru
+        break;
+}
+```
+
+### Efectele modificarilor:
+
+**1. Culoare albă (Color.White - RGB: 1.0, 1.0, 1.0):**
+- Textura este aplicată cu culorile sale originale, fără modificări
+- Valoarea 1.0 în toate canalele RGB înmulțește fiecare canal al texturii cu 1.0, păstrând intensitatea originală
+- Rezultat: textura apare exact ca în fișierul original
+
+**2. Culoare roșie (RGB: 1.0, 0.0, 0.0):**
+- Canalul roșu al texturii este păstrat la intensitate completă
+- Canalele verde și albastru ale texturii sunt înmulțite cu 0.0, deci sunt eliminate
+- Rezultat: textura apare într-o nuanță de roșu/gri, cu toate culorile filtrate către roșu
+- Efect: imaginea devine monocromă în tonuri de roșu
+
+**3. Culoare albastră (RGB: 0.0, 0.0, 1.0):**
+- Canalele roșu și verde ale texturii sunt eliminate
+- Doar canalul albastru este păstrat
+- Rezultat: textura apare într-o nuanță de albastru/gri
+- Efect: imaginea devine monocromă în tonuri de albastru
+
+### Principiul matematic:
+
+OpenGL aplică textura prin multiplicare componentă cu componentă:
+```
+Culoare_finală = (Culoare_textură) × (Culoare_setată_GL.Color3)
+```
+
+**Exemple concrete:**
+- Textură albastră (0, 0, 255) × Culoare albă (255, 255, 255) = (0, 0, 255) - rămâne albastră
+- Textură verde (0, 255, 0) × Culoare roșie (255, 0, 0) = (0, 0, 0) - devine neagră
+- Textură albă (255, 255, 255) × Culoare roșie (255, 0, 0) = (255, 0, 0) - devine roșie
+
+**Aplicații practice:**
+- Efecte de iluminare colorate
+- Schimbarea tonului/scenelor (day/night)
+- Efecte de "tint" pentru obiecte
+- Modificarea stării de spirit a scenei
+
+---
+
+## 4. Ce deosebiri există între scena ce utilizează obiecte texturate în modul iluminare activat, respectiv dezactivat?
+
+Iluminarea în OpenGL interacționează cu texturarea, afectând modul în care obiectele texturate apar în scenă.
+
+### Controlul iluminării în cod:
+
+```csharp
+// La liniile 535-541
+if (lightON == true) {
+    GL.Enable(EnableCap.Lighting);
+} else {
+    GL.Disable(EnableCap.Lighting);
+}
+```
+
+### Diferențe principale:
+
+**1. ILUMINARE DEZACTIVATĂ:**
+
+**Aspect vizual:**
+- Textura apare exact așa cum este în fișier, fără variații de intensitate
+- Toate zonele texturii au aceeași strălucire, indiferent de unghiul de vedere
+- Suprafața apare "plată" și fără profunzime vizuală
+- Nu există efecte de umbrire sau evidențiere
+
+**Caracteristici:**
+- Culoarea texturii este multiplicată direct cu culoarea setată prin `GL.Color3()`
+- Nu se calculează interacțiunea cu surse de lumină
+- Performanță ușor mai bună (fără calcule de iluminare)
+- Ideale pentru: interfețe 2D, sprite-uri, texturi decorative fără relief
+
+**Observație din cod:**
+- Normalele (linia 795: `//GL.Normal3(0.0, 0.0, 1.0);`) sunt comentate
+- Fără iluminare, normalele nu sunt necesare
+
+---
+
+**2. ILUMINARE ACTIVATĂ:**
+
+**Aspect vizual:**
+- Textura este afectată de sursele de lumină definite în scenă
+- Zonele orientate spre lumină apar mai strălucitoare
+- Zonele îndepărtate de lumină apar mai întunecate (umbrite)
+- Apare sensul de profunzime și volum 3D
+- Efecte de highlight specular pe suprafețe lucioase
+
+**Componente de iluminare (din cod, liniile 545-548):**
+- **Iluminare ambientală (Ambient)** - lumina generală care umple scena
+  ```csharp
+  GL.Light(LightName.Light0, LightParameter.Ambient, valuesAmbient0);
+  ```
+- **Iluminare difuză (Diffuse)** - lumina care reflectă în toate direcțiile
+  ```csharp
+  GL.Light(LightName.Light0, LightParameter.Diffuse, valuesDiffuse0);
+  ```
+- **Iluminare speculară (Specular)** - reflexii strălucitoare pe suprafețe
+  ```csharp
+  GL.Light(LightName.Light0, LightParameter.Specular, valuesSpecular0);
+  ```
+
+**Caracteristici:**
+- Textura este înmulțită cu rezultatul calculelor de iluminare
+- Necesită normalele la vertexuri pentru calculul corect al reflexiei
+- Realism crescut, dar cu cost computațional mai mare
+- Ideale pentru: scene 3D realiste, obiecte cu volum, simulări fizice
+
+**Probleme potențiale în codul actual:**
+- Normalele sunt comentate (`//GL.Normal3(0.0, 0.0, 1.0);`)
+- Fără normalele setate corect, iluminarea nu va funcționa optim
+- Textura va apărea mai uniformă chiar și cu iluminarea activă
+
+---
+
+### Comparație practică:
+
+|   Caracteristică   |    Iluminare Dezactivată  |      Iluminare Activată       |
+|  ----------------  |   ----------------------  |      -------------------      |
+| **Realism**        |   Scăzut (2D flat)        |   Ridicat (3D volum)          |
+| **Performanță**    |   Mai rapidă              |   Mai lentă (calcule extra)   |
+| **Textură**        |   Identică cu originalul  |   Modificată de lumină        |
+| **Umbrire**        |   Nu există               |   Da (difuză și speculară)    |
+| **Normal necesar** |   Nu                      |   Da (pentru efect optim)     |
+| **Aplicare**       |   UI, sprites             |   Scene 3D, obiecte realiste  |
+
+---
+
+### Concluzie:
+
+În scenă, obiectele texturate cu iluminare activată vor apărea mai realiste, cu variații de lumină și umbră care conferă profunzime. Fără iluminare, texturarea este mai simplă și mai rapidă, dar produce un aspect "plat" și mai puțin natural. Pentru rezultate optime cu iluminare, este esențial să se seteze normalele corect pentru fiecare față a obiectului.
+
+---
+
+Am raspuns la întrebari pe baza analizei codului din OpenTK_lab10/OpenTK_winforms_z03/Form1.cs*
+
